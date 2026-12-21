@@ -8,7 +8,7 @@ import java.util.*;
 /** Manager description: normal unless a current report contains an actual error. */
 final class ModuleHealth {
     static final String NORMAL="✓ 正常运行中";
-    static final String DESCRIPTION="额外增加系统分身数量,使系统最多支持3个分身(系统自带一个+模块提供两个位置) Github:isxlan0/MiAppRepeatedlyPass";
+    static final String DESCRIPTION="额外增加系统分身数量,使系统最多支持9个分身(系统自带一个+模块提供八个位置) Github:isxlan0/MiAppRepeatedlyPass";
     static String evaluate(Properties hook,String nativeState,String nativeDetail,String launcher) {
         if("error".equals(nativeState))return "系统库异常："+nativeDetail;
         if("error".equals(hook.getProperty("state")))return "适配/Hook 异常："+hook.getProperty("detail","原因见 LSPosed 日志");

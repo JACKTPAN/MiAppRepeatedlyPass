@@ -6,15 +6,36 @@ exec 9> "$MODDIR/service.lock"
 until [ "$(/system/bin/getprop sys.boot_completed)" = 1 ]; do sleep 2; done
 "$MODDIR/bin/miapp" status > "$MODDIR/status.log" 2>&1
 "$MODDIR/bin/miapp" boot-spaces > "$MODDIR/boot-spaces.log" 2>&1
-# Custom clone names are event-driven: inotifyd watches the registry directory
-# and runs sync-refresh.sh on each clones.properties replacement, which rebuilds
-# the launcher TSV and restarts the launcher so renames take effect at once.
-# No polling: an idle device does no name-sync work at all.
-# Watch the same registry directory Java uses (legacy installs keep miapp_instances).
+# Custom clone names: inotifyd watches the registry directory and runs
+# sync-refresh.sh on each clones.properties replacement, which rebuilds the
+# launcher TSV (miapp-custom-names.tsv) and restarts the launcher so renames
+# take effect at once. The 15s loop below also polls the registry stamp as a
+# fallback in case inotifyd died or an event was missed; sync-refresh.sh
+# dedupes by stamp, so the launcher only restarts on an actual change.
+# Watch the same registry directory Java uses (Registry.DIR: legacy installs
+# keep miapp_instances, otherwise miapp_xspace).
 DATA_DIR=/data/system/miapp_xspace
 [ -d /data/system/miapp_instances ] && DATA_DIR=/data/system/miapp_instances
 mkdir -p "$DATA_DIR"
-/system/bin/pkill -f 'sync-refresh.sh' 2>/dev/null
+# Content stamp of the registry. Keep in sync with sync-refresh.sh.
+clones_stamp() {
+  stat -c '%i:%s:%Y' "$1/clones.properties" 2>/dev/null
+  cksum < "$1/clones.properties" 2>/dev/null
+}
+# Catch up on renames made while the service was down: if the registry
+# changed since the last recorded sync, run the full refresh (with launcher
+# restart); otherwise just rebuild the TSV quietly without disturbing the
+# desktop on every boot.
+last_clones=$(clones_stamp "$DATA_DIR")
+recorded_clones=$(cat "$MODDIR/.sync-names.stamp" 2>/dev/null)
+if [ -n "$last_clones" ] && [ "$last_clones" != "$recorded_clones" ]; then
+  "$MODDIR/sync-refresh.sh" poll "$DATA_DIR" clones.properties
+else
+  "$MODDIR/bin/miapp" sync-names > /data/local/tmp/miapp-sync.log 2>&1
+  printf '%s\n' "$last_clones" > "$MODDIR/.sync-names.stamp"
+fi
+last_clones=$(clones_stamp "$DATA_DIR")
+/system/bin/pkill -f 'inotifyd.*sync-refresh\.sh' 2>/dev/null
 /system/bin/inotifyd "$MODDIR/sync-refresh.sh" "$DATA_DIR:nmy" > /data/local/tmp/miapp-inotifyd.log 2>&1 &
 # Regenerate only after package/locale changes. The owner-label map is published
 # atomically and survives boots; native Runtime reloads it on the next DTO encode.
@@ -35,6 +56,17 @@ while [ -d "$MODDIR" ] && [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" 
   if [ "$current_state" != "$last_state" ]; then
     if "$MODDIR/bin/miapp" repair-launcher > "$MODDIR/launcher-repair.log" 2>&1; then
       last_state="$current_state"
+    fi
+  fi
+  # Polling fallback for clone renames (inotifyd is the fast path). Only an
+  # actual clones.properties change triggers sync-names + launcher restart;
+  # sync-refresh.sh re-checks the stamp under its lock, so a change inotifyd
+  # already handled does not restart the desktop a second time. On failure
+  # keep last_clones stale so the next pass retries.
+  current_clones=$(clones_stamp "$DATA_DIR")
+  if [ "$current_clones" != "$last_clones" ]; then
+    if "$MODDIR/sync-refresh.sh" poll "$DATA_DIR" clones.properties; then
+      last_clones=$(clones_stamp "$DATA_DIR")
     fi
   fi
   sleep 15

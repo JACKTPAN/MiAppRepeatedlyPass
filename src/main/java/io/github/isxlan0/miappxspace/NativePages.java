@@ -69,7 +69,7 @@ final class NativePages {
         Reflect.call(category,"setOrder",10);JavaBindings.call("pref.add",screen,category);
         HookReflect.setAdditionalInstanceField(fragment,"miapp.page",category);
         if(selected<0){
-            Object note=pref(c,"miuix.preference.PreferenceCategory","miapp.limit","最多创建 3 个分身(系统提供1个+模块额外提供2个)");Reflect.call(note,"setOrder",11);JavaBindings.call("pref.add",screen,note);
+            Object note=pref(c,"miuix.preference.PreferenceCategory","miapp.limit","最多创建 9 个分身(系统提供1个+模块额外提供8个)");Reflect.call(note,"setOrder",11);JavaBindings.call("pref.add",screen,note);
             Object defaults=pref(c,"miuix.preference.DropDownPreference","miapp.default","默认打开应用");
             JavaBindings.call("pref.add",personal,defaults);HookReflect.setAdditionalInstanceField(fragment,"miapp.default",defaults);
             // Preserve WeChat/QQ's native payment/login/share rows; unknown apps use a general default row.
@@ -81,12 +81,12 @@ final class NativePages {
         }
         refresh(fragment);
     }
-    static void dropdown(Object fragment,Object row,String resolverKey,int[] ids,CharSequence label)throws Exception{
+    static void dropdown(Object fragment,Object row,String resolverKey,int[] ids,CharSequence label,Bundle names)throws Exception{
         Context c=(Context)Reflect.call(fragment,"getContext");Activity activity=(Activity)Reflect.call(fragment,"getActivity");String pkg=activity.getIntent().getStringExtra("package_name");
         SharedPreferences prefs=c.getSharedPreferences("miapp_xspace_defaults",0);String savedKey=pkg+"|"+resolverKey;
         boolean custom="*".equals(resolverKey)&&ResolverDefaults.hasOverrides(prefs.getAll(),pkg);
         String[] entries=new String[ids.length+1+(custom?1:0)],values=new String[entries.length];entries[0]="每次询问";values[0]="-1";
-        for(int i=0;i<ids.length;i++){entries[i+1]=CloneSlots.label(label,ids[i]);values[i+1]=Integer.toString(ids[i]);}
+        for(int i=0;i<ids.length;i++){entries[i+1]=CloneSlots.display(names,label,ids[i]);values[i+1]=Integer.toString(ids[i]);}
         if(custom){entries[entries.length-1]="按已记住的选择";values[values.length-1]=Integer.toString(ResolverDefaults.CUSTOM);}
         JavaBindings.call("dropdown.entries",row,(Object)entries);JavaBindings.call("dropdown.values",row,(Object)values);
         JavaBindings.set("dropdown.field",row,values);
@@ -109,15 +109,23 @@ final class NativePages {
         Context c=(Context)Reflect.call(fragment,"getContext");Activity activity=(Activity)Reflect.call(fragment,"getActivity");
         if(activity==null||!SecurityUi.valid(c))return;
         String pkg=activity.getIntent().getStringExtra("package_name");int selected=activity.getIntent().getIntExtra(USER,-1);
-        int[] ids=ProfileRpc.call("instances",pkg,-1).getIntArray("ids");
+        Bundle instances=ProfileRpc.call("instances",pkg,-1);
+        int[] ids=instances.getIntArray("ids");if(ids==null)ids=new int[0];
+        Bundle names=instances.getBundle("names");
         CharSequence label=c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(pkg,0));
         Object category=HookReflect.getAdditionalInstanceField(fragment,"miapp.page");JavaBindings.call("pref.clear",category);
         if(selected>=0){
-            Object start=pref(c,"miuix.preference.TextPreference","miapp.start","启动 "+CloneSlots.label(label,selected));JavaBindings.call("pref.add",category,start);
+            String display=CloneSlots.display(names,label,selected);
+            try{android.widget.TextView title=(android.widget.TextView)activity.findViewById(JavaBindings.resource("id/name"));
+                if(title!=null)title.setText(display);}catch(Throwable ignored){}
+            Object start=pref(c,"miuix.preference.TextPreference","miapp.start","启动 "+display);JavaBindings.call("pref.add",category,start);
             listener(start,"setOnPreferenceClickListener",value->{SecurityUi.start(c,pkg,selected);return true;});
+            Object rename=pref(c,"miuix.preference.TextPreference","miapp.rename","重命名分身");
+            Reflect.call(rename,"setSummary","自定义桌面显示名称，清空恢复默认");JavaBindings.call("pref.add",category,rename);
+            listener(rename,"setOnPreferenceClickListener",value->{SecurityUi.renameClone(activity,c,pkg,selected,display,fragment);return true;});
             Object remove=pref(c,"miuix.preference.TextPreference","miapp.remove","删除这个分身");JavaBindings.call("pref.add",category,remove);
             listener(remove,"setOnPreferenceClickListener",value->{
-                Reflect.call(remove,"setTitle","确认删除 "+CloneSlots.label(label,selected));Reflect.call(remove,"setSummary","删除会清除这个分身的全部应用数据，再次点击确认。");
+                Reflect.call(remove,"setTitle","确认删除 "+display);Reflect.call(remove,"setSummary","删除会清除这个分身的全部应用数据，再次点击确认。");
                 listener(remove,"setOnPreferenceClickListener",again->{SecurityUi.async(c,"正在删除分身…",()->{
                     Bundle result=ProfileRpc.call("remove",pkg,selected);if(result.getBoolean("stock"))StockClone.change(c,pkg,false);
                 },activity::finish);return true;});return true;
@@ -126,7 +134,7 @@ final class NativePages {
         int next=-1;try{next=CloneSlots.next(ids);}catch(IllegalStateException ignored){}
         for(int id:CloneSlots.USERS){
             boolean exists=CloneSlots.contains(ids,id);
-            Object row=pref(c,"miuix.preference.TextPreference","miapp.user."+id,CloneSlots.label(label,id));
+            Object row=pref(c,"miuix.preference.TextPreference","miapp.user."+id,CloneSlots.display(names,label,id));
             android.graphics.drawable.Drawable icon=c.getPackageManager().getApplicationIcon(pkg);
             int size=c.getResources().getDimensionPixelSize(JavaBindings.resource("dimen/xspace_resolve_app_icon_size"));
             android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888);
@@ -136,7 +144,7 @@ final class NativePages {
             JavaBindings.call("pref.add",category,row);
             listener(row,"setOnPreferenceClickListener",value->{
                 if(exists)open(c,pkg,id);
-                else SecurityUi.async(c,"正在创建 "+CloneSlots.label(label,id)+"…",()->{
+                else SecurityUi.async(c,"正在创建 "+CloneSlots.display(names,label,id)+"…",()->{
                     Bundle result=ProfileRpc.call("add",pkg,-1);
                     if(result.getBoolean("stock"))StockClone.change(c,pkg,true);
                     else SecurityUi.prepareClone(result.getInt("user"));
@@ -146,16 +154,16 @@ final class NativePages {
         }
         // Existing legacy data remains reachable for explicit cleanup, with its real fixed identity.
         for(int id:ids)if(id!=0&&!CloneSlots.allowed(id)){
-            Object row=pref(c,"miuix.preference.TextPreference","miapp.legacy."+id,CloneSlots.label(label,id));
+            Object row=pref(c,"miuix.preference.TextPreference","miapp.legacy."+id,CloneSlots.display(names,label,id));
             Reflect.call(row,"setSummary","旧版本分身，可进入清理");JavaBindings.call("pref.add",category,row);listener(row,"setOnPreferenceClickListener",value->{open(c,pkg,id);return true;});
         }
         Object personal=Reflect.call(fragment,"findPreference","xspace_setting");Reflect.call(personal,"setEnabled",ids.length>1);
-        Object defaults=HookReflect.getAdditionalInstanceField(fragment,"miapp.default");dropdown(fragment,defaults,"*",ids,label);
+        Object defaults=HookReflect.getAdditionalInstanceField(fragment,"miapp.default");dropdown(fragment,defaults,"*",ids,label,names);
         Class<?> settings=HookReflect.findClass("android.provider.MiuiSettings$XSpace",c.getClassLoader());
         for(String field:new String[]{"d","e","f"}){
             Object row=JavaBindings.get("detail."+field,fragment);String key=(String)Reflect.call(row,"getKey");
             String resolverKey=(String)HookReflect.callStaticMethod(settings,"getSettingAppType",key);
-            if(!resolverKey.isEmpty())dropdown(fragment,row,resolverKey,ids,label);
+            if(!resolverKey.isEmpty())dropdown(fragment,row,resolverKey,ids,label,names);
         }
         Object checkbox=Reflect.call(fragment,"findPreference","checkbox");Reflect.call(checkbox,"setChecked",CloneSlots.contains(ids,999));
     }

@@ -75,7 +75,8 @@ final class ProfileBackend {
                 Bundle result=new Bundle();long identity=0;boolean cleared=false;
                 try{
                     data.enforceInterface(ProfileRpc.TOKEN);
-                    String op=data.readString(),pkg=data.readString();int id=data.readInt();data.enforceNoDataAvail();
+                    String op=data.readString(),pkg=data.readString();int id=data.readInt();
+                    String extra=data.dataAvail()>0?data.readString():null;data.enforceNoDataAvail();
                     boolean readonly="spaces".equals(op);
                     boolean notificationPolicy=NotificationPolicyAccess.operation(op);
                     if(notificationPolicy){
@@ -96,9 +97,9 @@ final class ProfileBackend {
                             result.putIntArray("ids",spaces(CloneRegistry.read()));
                             result.putString("version",BuildConfig.VERSION_NAME);
                         }
-                        else if("instances".equals(op))execute(op,pkg,id,CloneRegistry.read(),result);
+                        else if("instances".equals(op))execute(op,pkg,id,CloneRegistry.read(),result,extra);
                         else try(FileOutputStream out=new FileOutputStream(new File(Registry.DIR,"profile-control.lock"),true);FileLock lock=out.getChannel().lock()){
-                            execute(op,pkg,id,CloneRegistry.read(),result);
+                            execute(op,pkg,id,CloneRegistry.read(),result,extra);
                         }
                     }
                 }catch(Throwable e){
@@ -109,11 +110,43 @@ final class ProfileBackend {
             }
         }).isEmpty())throw new IllegalStateException("XSpace system endpoint missing");
     }
-    static void execute(String op,String pkg,int id,Properties p,Bundle out)throws Exception{
+    static void execute(String op,String pkg,int id,Properties p,Bundle out,String extra)throws Exception{
         if("reset-plan".equals(op)){out.putIntArray("ids",ProfileReset.plan(p));return;}
         if("reset".equals(op)){ProfileReset.remove(p);out.putBoolean("complete",true);return;}
         if(pkg==null||!Registry.PACKAGE.matcher(pkg).matches())throw new IllegalArgumentException("Invalid package");
-        if("instances".equals(op)){out.putIntArray("ids",instances(pkg,p));return;}
+        if("instances".equals(op)){
+            out.putIntArray("ids",instances(pkg,p));
+            Bundle names=new Bundle();
+            for(String key:p.stringPropertyNames()){
+                if(!key.startsWith("name."))continue;
+                String rest=key.substring(5);int split=rest.indexOf('.');
+                if(split<=0||!rest.substring(split+1).equals(pkg))continue;
+                String name=null;
+                try{name=CustomNames.sanitize(p.getProperty(key));}catch(Throwable ignored){}
+                if(name!=null)names.putString(rest.substring(0,split),name);
+            }
+            out.putBundle("names",names);return;
+        }
+        if("query-name".equals(op)||"rename".equals(op)){
+            if(!CloneSlots.contains(CloneSlots.USERS,id))throw new SecurityException("Invalid clone target");
+            verify(id,p);
+            String key="name."+id+"."+pkg;
+            if("query-name".equals(op)){
+                String name=p.getProperty(key);
+                if(name!=null)out.putString("name",name);
+                return;
+            }
+            String name=CustomNames.sanitize(extra);
+            if(name==null)p.remove(key);else p.setProperty(key,name);
+            CloneRegistry.write(p);
+            // Best-effort TSV sync for the launcher; system uid 1000 is allowed by
+            // CustomNames, but SELinux may still refuse — the registry write above
+            // is authoritative and the rename broadcast is the second channel.
+            try{CustomNames.set(pkg,id,name);}catch(Throwable ignored){}
+            out.putBoolean("complete",true);
+            if(name!=null)out.putString("name",name);
+            return;
+        }
         if("add".equals(op)){
             if(!installed(pkg,0))throw new IllegalStateException("Original application missing");
             ApplicationInfo original=(ApplicationInfo)Reflect.call(pm,"getApplicationInfo",pkg,0L,0);

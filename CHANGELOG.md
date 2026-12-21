@@ -2,6 +2,16 @@
 
 最新版本放在最前面。发布新版本时，在顶部增加版本段落，同时提高版本号和 versionCode；更新内容使用 Markdown 编写，小节标题使用三级标题。
 
+## 1.2.8
+versionCode: 10028
+
+本地定制 9 分身版（上游 isxlan0/MiAppRepeatedlyPass，作者 Xiao Lan；本版非上游正式版）。
+
+- 修复应用 4（user 997）起分身闪退、改名不生效的问题（999 / 998 原本正常，997 及之后的 996–991 一并修复）。
+- 适配澎湃 OS 3.0（HyperOS 3.0，SDK 36），同时保留 SDK 37 支持。
+- 9 分身（999 + 998–991，共 9 个分身，连同主应用 10 份）源码同步进仓库；此前 9 分身逻辑仅存在于已发布 ZIP 的二进制中，仓库源码仍为上游 3 分身版。
+- 构建脚本支持 Linux（JDK 21 / Android SDK build-tools 36.0.0 / platform android-36 / NDK r27d，路径可由 ANDROID_HOME、JAVA_HOME、NDK_HOME 指定），保留 Windows 兼容。
+
 ## 1.0.8
 versionCode: 10008
 

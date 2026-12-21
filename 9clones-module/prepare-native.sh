@@ -17,7 +17,7 @@ finish() {
 trap finish EXIT
 scan_stage() { stage=$1; echo "- [prepare] $stage"; }
 scan_stage "$stage"
-[ "$(/system/bin/getprop ro.build.version.sdk)" = 37 ] || { echo "Unsupported Android API"; exit 1; }
+case "$(/system/bin/getprop ro.build.version.sdk)" in 36|37) ;; *) echo "Unsupported Android API (need SDK 36/37, HyperOS 3.0)"; exit 1;; esac
 mkdir -p "$WORK/system_ext"
 scan_stage "mount original system_ext read-only"
 /system/bin/mount -o rprivate none /

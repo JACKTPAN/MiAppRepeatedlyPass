@@ -146,8 +146,10 @@ static bool prefer_clone_labels(uintptr_t base){
     uintptr_t entry=base+miapp_layout.labelEntry;const uint32_t expected=0xaa0003e3;
     if(std::memcmp(reinterpret_cast<void*>(entry),&expected,4))return false;
     size_t size=sysconf(_SC_PAGESIZE);auto code=static_cast<uint32_t*>(nearby(entry,size));if(!code)return false;
+    // The range test is sub w16,w16,#991 (0x510f7e10) + cmp w16,#8
+    // (0x7100221f) + b.hi, i.e. unsigned (user-991)<=8 covers 991..999.
     const uint32_t ops[]={0xa9bf45f0,0xf85303b0,0xb841b210,0x7200021f,0x54000101,
-                         0x13017e10,0x510f9610,0x71000a1f,0x54000088,
+                         0x13017e10,0x510f7e10,0x7100221f,0x54000088,
                          0xa8c145f0,0xaa1603e0,0,0xa8c145f0,0xaa0003e3,0};
     std::memcpy(code,ops,sizeof(ops));uint32_t redirect;
     if(!branch(reinterpret_cast<uintptr_t>(code+11),base+miapp_layout.labelTarget,code+11)||
@@ -169,7 +171,18 @@ static MiappInstallState try_install(){
     return startup.run(getpid(),[]{
         native_status("starting","Recognizing launcher libraries before native API return");
         auto started=std::chrono::steady_clock::now();
-        uintptr_t base=0,native=0;int result=miapp_scan_runtime(miapp_layout,base,native);
+        uintptr_t base=0,native=0;int result=0;
+        // A scan refusal can be transient while the launcher libraries are
+        // still being mapped/relocated; retry 3 times before giving up for
+        // this process. Re-scanning is safe: it clears its guards and only
+        // publishes the layout after every signature checks out.
+        for(int attempt=1;attempt<=3;attempt++){
+            result=miapp_scan_runtime(miapp_layout,base,native);
+            if(result>=0)break;
+            __android_log_print(ANDROID_LOG_WARN,"MiAppDartBadge",
+                "Runtime scan failed (attempt %d/3): %s",attempt,miapp_scan_error());
+            if(attempt<3)usleep(100000);
+        }
         if(result<0){native_status("error",miapp_scan_error());return MiappInstallState::Failed;}
         if(result==1){
             if(!miapp_validate_runtime()){native_status("error",miapp_scan_error());return MiappInstallState::Failed;}

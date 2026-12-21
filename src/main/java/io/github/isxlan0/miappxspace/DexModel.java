@@ -39,7 +39,7 @@ final class DexModel {
         Method method(int id){need(id>=0&&id<methods.length,"Invalid DEX method index");return methods[id];}
         Dex(byte[] data){
             b=data;range(b,0,112);String magic=new String(b,0,8,StandardCharsets.ISO_8859_1);
-            need(magic.matches("dex\\n0(35|37|38|39|40)\u0000"),"Unsupported standard DEX version");
+            need(magic.matches("dex\\n0(35|36|37|38|39|40)\u0000"),"Unsupported standard DEX version");
             need(u4(b,32)==b.length&&u4(b,36)==112&&i4(b,40)==0x12345678,"Invalid DEX header");
             strings=new String[count(56,4)];for(int i=0;i<strings.length;i++){
                 Cursor c=new Cursor(b,u4(b,u4(b,60)+4*i));int length=c.leb();need(length<=b.length,"Oversized DEX string");StringBuilder s=new StringBuilder();

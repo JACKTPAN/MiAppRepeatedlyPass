@@ -3,7 +3,7 @@
 miapp_environment
 [ "$BOOTMODE" = true ] || miapp_abort "请在 KernelSU 或 Magisk 管理器中安装。"
 [ "$ARCH" = arm64 ] || miapp_abort "仅支持 arm64。"
-[ "$API" = 37 ] || miapp_abort "仅适配 SDK 37。"
+case "$API" in 36|37) ;; *) miapp_abort "仅适配 SDK 36/37(澎湃 OS 3.0 / HyperOS 3.0)。";; esac
 [ -d /data/adb/modules/zygisk_lsposed ] || miapp_abort "请先安装并启用 LSPosed。"
 [ ! -f /data/adb/modules/zygisk_lsposed/disable ] || miapp_abort "LSPosed 处于禁用状态。"
 [ ! -f /data/adb/modules/zygisk_lsposed/remove ] || miapp_abort "LSPosed 已安排卸载，请先取消卸载。"
@@ -28,23 +28,23 @@ fi
 # The private namespace has exited, so no mount can remain on these empty dirs.
 rmdir "$MODPATH/.native-prepare/system_ext" "$MODPATH/.native-prepare" || miapp_abort "无法清理临时目录。"
 miapp_print "- 系统原始库已提取；后续开机自动检查 OTA 变化。"
-miapp_print "- 模块额外增加系统分身数量,使系统最多支持3个分身(系统自带一个+模块提供两个位置)。"
+miapp_print "- 模块额外增加系统分身数量,使系统最多支持9个分身(系统自带一个+模块提供八个位置:998/997/996/995/994/993/992/991),适配澎湃 OS 3.0(SDK 36/37)。"
 miapp_print "- 模块开源地址: https://github.com/isxlan0/MiAppRepeatedlyPass"
 if [ -f "$DATA_DIR/registry.properties" ]; then
   grep -q '^alias\.' "$DATA_DIR/registry.properties" && miapp_abort "请先使用旧版 remove-all 清理包别名实例。"
 fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MIAPP_INSTALL_LOG" 0 0 0600
-for script in customize.sh install-diagnostics.sh prepare-native.sh post-fs-data.sh status-description.sh service.sh action.sh uninstall.sh bin/miapp bin/prepare-system; do
+for script in customize.sh install-diagnostics.sh prepare-native.sh post-fs-data.sh status-description.sh service.sh sync-refresh.sh action.sh uninstall.sh bin/miapp bin/prepare-system; do
   set_perm "$MODPATH/$script" 0 0 0755
 done
-mkdir -p "$DATA_DIR"
-chown 0:1000 "$DATA_DIR"
-chmod 0770 "$DATA_DIR"
-touch "$DATA_DIR/profile-control.lock"
-chown 0:1000 "$DATA_DIR/profile-control.lock"
-chmod 0660 "$DATA_DIR/profile-control.lock"
-/system/bin/restorecon "$DATA_DIR"
+mkdir -p "$DATA_DIR" || miapp_abort "无法创建数据目录"
+chown 0:1000 "$DATA_DIR" || miapp_abort "无法设置数据目录属主"
+chmod 0770 "$DATA_DIR" || miapp_abort "无法设置数据目录权限"
+touch "$DATA_DIR/profile-control.lock" || miapp_abort "无法创建锁文件"
+chown 0:1000 "$DATA_DIR/profile-control.lock" || miapp_abort "无法设置锁文件属主"
+chmod 0660 "$DATA_DIR/profile-control.lock" || miapp_abort "无法设置锁文件权限"
+/system/bin/restorecon -R "$DATA_DIR" || miapp_abort "无法恢复数据目录 SELinux context"
 miapp_print "- 安装系统 Hook 组件。"
 install_output=$(/system/bin/pm install -r --user 0 "$MODPATH/bridge.apk" 2>&1)
 case "$install_output" in *Success*) miapp_print "- Hook 组件安装成功。";; *) miapp_abort "$install_output";; esac

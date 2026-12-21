@@ -5,8 +5,8 @@ import java.util.*;
 
 final class CloneRegistry {
     static final String TYPE="android.os.usertype.profile.CLONE";
-    // Recognize old owned profiles for routing and safe cleanup, but create only 998/997.
-    static final int FLAG=0x800000, MIN=900, MAX=998, LIMIT=3;
+    // Recognize old owned profiles for routing and safe cleanup, but create only 998..991.
+    static final int FLAG=0x800000, MIN=900, MAX=998, LIMIT=9;
     static final File FILE=new File(Registry.DIR,"clones.properties");
     static Properties read() throws IOException {
         Properties p=new Properties();

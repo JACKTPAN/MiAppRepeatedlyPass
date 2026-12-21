@@ -32,6 +32,7 @@ final class ClientHook {
         });
         Hooks.hookAllMethods(pm,"getUserBadgedLabel",new HookCallback(){
             @Override protected void beforeHookedMethod(Param m)throws Throwable{
+                if(m.args.length<2||!(m.args[1] instanceof UserHandle))return;
                 int id=(Integer)Reflect.call(m.args[1],"getIdentifier");
                 if(id==999||ProfileRpc.extra(id))m.setResult(m.args[0]);
             }

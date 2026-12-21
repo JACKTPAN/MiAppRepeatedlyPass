@@ -42,7 +42,7 @@ public final class ProfileControl {
         System.out.println("XSpace "+id+" ready: unlocked and visible on owner display");
     }
     static void space(int id,Properties p)throws Exception{
-        ready();if(id!=998&&id!=997)throw new IllegalArgumentException("新增空间只允许 998、997；999 由系统双开服务创建。");
+        ready();if(!CloneSlots.allowed(id)||id==999)throw new IllegalArgumentException("新增空间只允许模块槽位 998、997、996、995、994、993、992、991；999 由系统双开服务创建。");
         if(info(id)!=null){verify(id,p,true);System.out.println("Existing owned CLONE profile "+id);return;}
         String token=UUID.randomUUID().toString();p.setProperty("space."+id,"pending:"+token);p.setProperty("pending."+id,token);CloneRegistry.write(p);
         try{
@@ -92,7 +92,8 @@ public final class ProfileControl {
     }
     static void remove(String packageName,int id,Properties p)throws Exception{
         pkg(packageName);Object u=verify(id,p,id!=999);String key="app."+id+"."+packageName;
-        if(!field(u,"serialNumber").toString().equals(p.getProperty(key)))throw new IllegalStateException("App installation not owned by this module; refusing removal");
+        // The stock 999 installation is not module-owned, so it has no app.* record to check.
+        if(id!=999&&!field(u,"serialNumber").toString().equals(p.getProperty(key)))throw new IllegalStateException("App installation not owned by this module; refusing removal");
         if(installed(packageName,id))System.out.println(Control.run(CMD,"package","uninstall","--user",Integer.toString(id),packageName));
         if(installed(packageName,id))throw new IOException("App remains installed");p.remove(key);CloneRegistry.write(p);
         LauncherCleanup.repair(true);
@@ -115,14 +116,29 @@ public final class ProfileControl {
         try{
             if(android.os.Process.myUid()!=0)throw new SecurityException("Root required");
             if(a.length==2&&a[0].equals("health")){ModuleHealth.update(new File(a[1]));System.exit(0);return;}
-            if(a.length==0||a[0].equals("help")){System.out.println("MiApp XSpace "+BuildConfig.VERSION_NAME+"\nstatus | list | create-space ID | create PACKAGE ID | start PACKAGE ID | remove PACKAGE ID | remove-space ID | recover ID | boot-spaces | reset-plan | remove-all | launcher-plan | repair-launcher\n顺序为 999（应用2，系统分身）、998（应用3）、997（应用4）；每个应用最多三个分身。删除会清除对应数据。");return;}
+            if(a.length==0||a[0].equals("help")){System.out.println("MiApp XSpace "+BuildConfig.VERSION_NAME+"\nstatus | list | create-space ID | create PACKAGE ID | start PACKAGE ID | remove PACKAGE ID | remove-space ID | recover ID | rename PACKAGE USER [NAME] | boot-spaces | reset-plan | remove-all | launcher-plan | repair-launcher | set-title PACKAGE USER TITLE | sync-names\n顺序为 999（应用2，系统分身）、998（应用3）、997（应用4）、996（应用5）、995（应用6）、994（应用7）、993（应用8）、992（应用9）、991（应用10）；每个应用最多九个分身。删除会清除对应数据。rename 设置自定义分身名称，NAME 留空恢复默认。");return;}
             if(a[0].equals("status")){System.out.println("System hook active: "+Control.ready());try{ready();System.out.println("Mode: native-clone-profiles");}catch(Exception e){System.out.println(e.getMessage());}System.out.println(Control.run(CMD,"user","list","-v","--all"));return;}
             if(a[0].equals("list")){Properties p=CloneRegistry.read();for(String k:new TreeSet<>(p.stringPropertyNames()))System.out.println(k+"="+p.getProperty(k));return;}
             if(a[0].equals("refresh-titles")){LauncherTitles.refresh();return;}
+            if(a[0].equals("set-title")&&a.length>=4){
+                pkg(a[1]);int user=id(a[2]);
+                String title=CustomNames.sanitize(String.join(" ",Arrays.copyOfRange(a,3,a.length)));
+                if(title==null)throw new IllegalArgumentException("Invalid title");
+                LauncherTitlesRepair.apply(a[1],user,title);return;
+            }
+            if(a[0].equals("sync-names")){syncNames();return;}
             Registry.DIR.mkdirs();
             try(FileOutputStream f=new FileOutputStream(new File(Registry.DIR,"profile-control.lock"),true);FileLock l=f.getChannel().lock()){
                 Properties p=CloneRegistry.read();String cmd=a[0];
-                if(cmd.equals("launcher-plan"))LauncherCleanup.repair(false);
+                if(cmd.equals("rename")&&a.length>=3){
+                    pkg(a[1]);int user=id(a[2]);String key="name."+user+"."+a[1];
+                    String name=CustomNames.sanitize(a.length>3?String.join(" ",Arrays.copyOfRange(a,3,a.length)):"");
+                    if(name==null)p.remove(key);else p.setProperty(key,name);
+                    CloneRegistry.write(p);syncNames();
+                    if(name!=null)try{LauncherTitlesRepair.apply(a[1],user,name);}
+                    catch(Exception e){System.err.println("title repair failed: "+e.getMessage());}
+                }
+                else if(cmd.equals("launcher-plan"))LauncherCleanup.repair(false);
                 else if(cmd.equals("repair-launcher"))LauncherCleanup.repair(true);
                 else if(cmd.equals("create-space"))space(id(a[1]),p);
                 else if(cmd.equals("create"))create(a[1],id(a[2]),p);
@@ -146,5 +162,19 @@ public final class ProfileControl {
                 }else throw new IllegalArgumentException("Unknown command or wrong arguments; use help");
             }
         }catch(Throwable e){e.printStackTrace(System.err);System.exit(1);}
+    }
+    static void syncNames()throws Exception{
+        Properties p=CloneRegistry.read();ArrayList<String> lines=new ArrayList<>();
+        for(String key:new TreeSet<>(p.stringPropertyNames())){
+            if(!key.startsWith("name."))continue;
+            String rest=key.substring(5);int split=rest.indexOf('.');
+            if(split<=0)continue;
+            int user;try{user=Integer.parseInt(rest.substring(0,split));}catch(NumberFormatException ignored){continue;}
+            String name=null;
+            try{name=CustomNames.sanitize(p.getProperty(key));}catch(Throwable ignored){}
+            if(name!=null)lines.add(rest.substring(split+1)+"\t"+user+"\t"+name);
+        }
+        CustomNames.replaceAll(lines);
+        System.out.println("Synced "+lines.size()+" custom clone names");
     }
 }

@@ -4,30 +4,43 @@
 
 ## 简介
 
-- **多开数量：系统最多支持 9 个应用分身**（系统自带 1 个 + 本模块额外提供 8 个分身位置：998 / 997 / 996 / 995 / 994 / 993 / 992 / 991），连同主应用共 **10 份**。
+- **多开数量：系统最多支持 9 个应用分身**（系统自带 999 + 本模块额外提供 8 个分身位置：998 / 997 / 996 / 995 / 994 / 993 / 992 / 991），连同主应用共 **10 份**。
 - 使用系统原生分身空间，保留应用原包名和签名，各分身使用独立的用户空间与数据。
 - 可在系统「应用双开」页面创建和管理分身。
+- 已适配澎湃 OS 3.0（HyperOS 3.0，SDK 36），同时保留 SDK 37 支持。
 
 ## 上游与出处
 
 - **上游仓库：[isxlan0/MiAppRepeatedlyPass](https://github.com/isxlan0/MiAppRepeatedlyPass)**，作者 Xiao Lan。
 - 上游正式版最多支持 3 个分身（系统自带 1 个 + 模块提供 2 个），连同主应用共 4 份。
-- 本仓库是基于上游的本地定制版，将分身数量扩展到 9 个，非上游正式版；使用问题请先确认是上游问题还是本定制版的问题，再决定去上游 Issues 反馈。
+- 本仓库是基于上游的本地定制版，将分身数量扩展到 9 个，**非官方、非上游正式版**；使用问题请先确认是上游问题还是本定制版的问题，再决定去上游 Issues 反馈。
 
 ## 版本
 
-- 模块版本：1.2.7（versionCode 10027）
+- 模块版本：1.2.8（versionCode 10028）
 - 模块 ID：`miapp_xspace`
+- 本版更新：修复应用 4（user 997）起分身闪退、改名不生效（999 / 998 原本正常）；适配澎湃 OS 3.0（SDK 36）；9 分身源码同步进仓库（此前仅在已发布 ZIP 的二进制中）；构建脚本支持 Linux。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 安装要求
 
 - 在 KernelSU 或 Magisk 管理器中安装；
-- 仅支持 arm64，仅适配 SDK 37；
-- 需先安装并启用 LSPosed。
+- 仅支持 arm64，适配 SDK 36 / 37（澎湃 OS 3.0 / 4.0）；
+- 需先安装并启用 LSPosed（libxposed API 102）。
+
+## 从源码构建（Linux / Windows）
+
+构建脚本已 Linux 化并保留 Windows 兼容（替代下方上游 README 中「仅 Windows x64」的说法）：
+
+- 需要 Python 3、JDK 21、Android SDK（build-tools 36.0.0、platform android-36）与 NDK r27d；依赖 AAR 由 `prepare_dependencies.py` 用 curl 从 Maven Central 下载并校验 SHA-256。
+- 工具链路径由环境变量 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）、`JAVA_HOME`、`NDK_HOME`（或 `ANDROID_NDK_HOME`）指定；未设置时 Linux 默认取 `~/workspace/tools/android-sdk`、`~/workspace/tools/jdk-21*` 及其 `ndk/27.3.13750724`。可选覆盖：`ANDROID_BUILD_TOOLS_VERSION`、`ANDROID_PLATFORM`。
+- 注意：以 platform android-36 的 `android.jar` 编译时，源码不能使用 SDK 37 新增 API（`targetSdkVersion` 可保持 37）。
+- 干跑检查工具链（不构建）：`python3 build.py --dry-run`、`python3 build_native.py --dry-run`、`python3 prepare_dependencies.py --dry-run`。
+- 完整构建：`python3 build.py`，产物为 `dist/MiAppXSpace-<版本>.zip`（版本号取 CHANGELOG.md 顶部版本段）。
+- **签名注意**：本地无 keystore 时首次构建自动生成 `.local/signing.p12` 并复用；若与手机上已装 `bridge.apk` 的签名不一致，覆盖安装（`pm install -r`）会失败（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），需先卸载旧包再装，或用 `MIAPP_SIGNING_KEYSTORE` / `MIAPP_SIGNING_PASSWORD` 指定与已装包相同的 keystore 重新构建。请保留 `.local/signing.p12` 以便后续版本可直接覆盖升级。
 
 ## 说明
 
-本仓库收录模块的脚本与配置文件；二进制文件（`bin/prepare-system`、`bridge.apk`、系统库 `.so`）未随仓库上传，完整刷机包见 Release / 本地备份。
+9 分身源码（Java / native / 模块脚本）已同步进本仓库；构建产物（`bin/prepare-system`、`bridge.apk`、系统库 `.so`）由构建脚本生成，不随仓库上传，完整刷机包见 Release / 本地备份。
 
 ---
 

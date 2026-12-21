@@ -55,15 +55,19 @@ final class SecurityUi {
                 Intent outer=(Intent)JavaBindings.get("resolver.outer",m.thisObject);
                 String pkg=outer.getStringExtra("android.intent.extra.xspace_resolver_activity_aim_package");
                 if(pkg==null)return;
-                int[] ids=ProfileRpc.call("instances",pkg,-1).getIntArray("ids");
+                Bundle instances=ProfileRpc.call("instances",pkg,-1);
+                int[] ids=instances.getIntArray("ids");
                 if(ids==null||ids.length<2)return;
-                chooser(m.thisObject,outer,pkg,ids);m.setResult(null);
+                chooser(m.thisObject,outer,pkg,ids,instances.getBundle("names"));m.setResult(null);
             }
         });
     }
     static int dp(Context c,int n){return (int)(n*c.getResources().getDisplayMetrics().density+.5f);}
     static String name(int id){return CloneSlots.description(id);}
-    static void message(Context c,Throwable e){Toast.makeText(c,e.getMessage(),Toast.LENGTH_LONG).show();}
+    static void message(Context c,Throwable e){
+        String text=e==null?"":e.getMessage()!=null?e.getMessage():e.toString();
+        Toast.makeText(c,text,Toast.LENGTH_LONG).show();
+    }
     interface Work{void run()throws Exception;}
     static boolean valid(Context c){
         Context current=c;for(int i=0;i<8;i++){
@@ -78,7 +82,8 @@ final class SecurityUi {
             Throwable error=null;try{work.run();}catch(Throwable e){error=e;}
             Throwable failure=error;new Handler(Looper.getMainLooper()).post(()->{
                 if(!valid(c))return;
-                if(failure!=null)message(c,failure);else after.run();
+                if(failure!=null)message(c,failure);
+                else try{after.run();}catch(Throwable e){message(c,e);}
             });
         },"XSpace-management").start();
     }
@@ -98,7 +103,43 @@ final class SecurityUi {
         ProfileStartup.boot(ProfileBackend.service("activity","android.app.IActivityManager"),
                             ProfileBackend.service("user","android.os.IUserManager"),id);
     }
-    static void chooser(Object runner,Intent outer,String pkg,int[] ids)throws Exception{
+    static void renameClone(Activity activity,Context context,String pkg,int id,String current,Object fragment){
+        if(activity==null||!valid(activity))return;
+        LinearLayout layout=new LinearLayout(context);layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(context,24),dp(context,12),dp(context,24),0);
+        EditText input=new EditText(context);input.setSingleLine(true);
+        String prefill=current;
+        try{
+            Bundle result=ProfileRpc.call("query-name",pkg,id);
+            if(result.containsKey("name"))prefill=result.getString("name");
+        }catch(Throwable ignored){}
+        input.setText(prefill==null?"":prefill);
+        input.setSelection(input.getText().length());
+        layout.addView(input);
+        TextView hint=new TextView(context);
+        hint.setText("保存后立即生效；清空并保存即恢复默认名称");hint.setTextSize(12);
+        layout.addView(hint);
+        new AlertDialog.Builder(activity).setTitle("重命名分身").setView(layout)
+            .setPositiveButton("保存",(dialog,which)->{
+                String name=input.getText().toString().trim();
+                async(context,"正在保存名称…",()->ProfileRpc.call("rename",pkg,id,name),()->{
+                    // Second TSV sync channel: the launcher writes its own name map
+                    // and restarts to refresh icons. Failure here is non-fatal.
+                    try{
+                        Intent intent=new Intent(LauncherRename.ACTION_RENAME)
+                            .setPackage("com.miui.home")
+                            .putExtra("pkg",pkg).putExtra("user",id).putExtra("name",name)
+                            .putExtra("token",LauncherRename.TOKEN);
+                        context.sendBroadcast(intent);
+                    }catch(Throwable ignored){}
+                    if(valid(activity))new Handler(Looper.getMainLooper()).postDelayed(()->{
+                        try{NativePages.refresh(fragment);}catch(Throwable ignored){}
+                    },1500);
+                });
+            })
+            .setNegativeButton("取消",null).show();
+    }
+    static void chooser(Object runner,Intent outer,String pkg,int[] ids,Bundle names)throws Exception{
         Activity activity=(Activity)JavaBindings.get("resolver.activity",runner);Context context=activity;
         Intent original=outer.getParcelableExtra("android.intent.extra.xspace_resolver_activity_original_intent");
         if(original==null)throw new IllegalArgumentException("Missing original Intent");
@@ -125,7 +166,7 @@ final class SecurityUi {
             android.graphics.drawable.Drawable fresh=context.getPackageManager().getApplicationIcon(pkg);
             image.setImageDrawable(id==0?fresh:context.getPackageManager().getUserBadgedIcon(fresh,(UserHandle)HookReflect.newInstance(UserHandle.class,id)));
             row.addView(image,new LinearLayout.LayoutParams(dp(context,48),dp(context,48)));
-            TextView text=new TextView(context);text.setText(CloneSlots.label(label,id));text.setTextSize(17);text.setPadding(dp(context,16),0,0,0);row.addView(text);
+            TextView text=new TextView(context);text.setText(CloneSlots.display(names,label,id));text.setTextSize(17);text.setPadding(dp(context,16),0,0,0);row.addView(text);
             row.setContentDescription(label+"，"+name(id));row.setOnClickListener(v->{
                 try{
                     if(remember.isChecked())prefs.edit().putInt(savedKey,id).apply();

@@ -64,14 +64,18 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
     }
     private void handleLoadPackage(PackageContext p)throws Throwable{
         if("android".equals(p.packageName)||"com.miui.home".equals(p.packageName)||"com.miui.securitycore".equals(p.packageName)||"com.miui.securitycenter".equals(p.packageName)||"com.android.systemui".equals(p.packageName)||"com.android.settings".equals(p.packageName))logEnvironment(p);
-        if(Build.VERSION.SDK_INT!=37){
-            throw new IllegalStateException("Unsupported Android SDK: "+Build.VERSION.SDK_INT+" (requires 37)");
+        // HyperOS 3.0 reports SDK 36; the original target reports 37. Accept both.
+        if(Build.VERSION.SDK_INT!=36&&Build.VERSION.SDK_INT!=37){
+            throw new IllegalStateException("Unsupported Android SDK: "+Build.VERSION.SDK_INT+" (requires 36 or 37)");
         }
         if(!"android".equals(p.packageName)){
             if("com.miui.home".equals(p.packageName)||"com.miui.securitycore".equals(p.packageName)||"com.miui.securitycenter".equals(p.packageName)||"com.android.systemui".equals(p.packageName)||"com.android.settings".equals(p.packageName)){
                 if("com.miui.securitycore".equals(p.packageName))try{JavaBindings.prepare(p.appInfo,p.classLoader);}
                 catch(Exception error){logRefusal("Java adaptation refused",error);throw error;}
                 ClientHook.install(p);
+                if("com.miui.home".equals(p.packageName))try{LauncherRename.install(p.classLoader);}
+                catch(Throwable error){logRefusal("Launcher rename adaptation refused",
+                        error instanceof Exception?(Exception)error:new IllegalStateException(error));}
                 if("com.miui.securitycore".equals(p.packageName))SecurityUi.install(p.classLoader);
                 if("com.miui.securitycenter".equals(p.packageName))try{ManagementHooks.install(p.appInfo,p.classLoader);}
                 catch(Exception error){logRefusal("App management adaptation refused",error);throw error;}
@@ -111,9 +115,9 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
         HookCallback quota=new HookCallback(){
             @Override protected void afterHookedMethod(Param m)throws Throwable{
                 if(CloneRegistry.TYPE.equals(Reflect.call(m.thisObject,"getName"))){
-                    // Existing legacy spaces remain usable without consuming the three new slots.
+                    // Legacy spaces (900..990) stay usable without consuming the nine clone slots.
                     int legacy=0;Properties p=CloneRegistry.read();
-                    for(int id=CloneRegistry.MIN;id<997;id++)if(CloneRegistry.extra(id,p)){
+                    for(int id=CloneRegistry.MIN;id<=990;id++)if(CloneRegistry.extra(id,p)){
                         Object u=Reflect.call(HookReflect.getStaticObjectField(ums,"sInstance"),"getUserInfo",id);
                         if(u!=null&&CloneRegistry.TYPE.equals(u.getClass().getField("userType").get(u))&&Integer.valueOf(0).equals(u.getClass().getField("profileGroupId").get(u)))legacy++;
                     }
@@ -133,7 +137,7 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
                 if(target<0)return;
                 try{
                     int id=target;Properties registry=CloneRegistry.read();
-                    if(!CloneSlots.allowed(id))throw new SecurityException("Only 998 and 997 may be created by this module");
+                    if(!CloneSlots.allowed(id))throw new SecurityException("Only module slots 998/997/996/995/994/993/992/991 may be created by this module");
                     if(!registry.containsKey("pending."+id)||!CloneRegistry.extra(id,registry))throw new SecurityException("No protected creation request for "+id);
                         Object existing=Reflect.call(m.thisObject,"getUserInfo",id);
                         if(existing!=null)throw new IllegalStateException("Requested ID already exists: "+id);

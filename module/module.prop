@@ -1,6 +1,6 @@
 id=miapp_xspace
 name=MiApp XSpace
-version=1.0.3
-versionCode=10003
+version=1.2.8
+versionCode=10028
 author=Xiao Lan
-description=[✓ 正常运行中] 额外增加系统分身数量,使系统最多支持3个分身(系统自带一个+模块提供两个位置) Github:isxlan0/MiAppRepeatedlyPass
+description=[✓ 正常运行中] 额外增加系统分身数量,使系统最多支持9个分身(系统自带一个+模块提供八个位置:998/997/996/995/994/993/992/991) 适配澎湃OS 3.0(SDK36/37) 本地定制9分身版(非上游正式版) Github:isxlan0/MiAppRepeatedlyPass

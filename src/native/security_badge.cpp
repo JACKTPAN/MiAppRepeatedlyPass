@@ -14,11 +14,15 @@ static void destroyed(void*){}
 static binder_status_t incoming(AIBinder*,transaction_code_t,const AParcel*,AParcel*){return STATUS_UNKNOWN_TRANSACTION;}
 extern "C" __attribute__((visibility("default"))) bool Security_is_xspace_user_id(int32_t id){
     miapp_ensure_dart_badges();
-    if(id==999)return true;
-    if(id<900||id>998)return false;
+    // Fixed clone slots 991..999 (999 = system XSpace, 998..991 = module
+    // slots) are always XSpace users; asking UserManager can race profile
+    // creation and briefly answer false, dropping badges/titles. Only the
+    // dynamic range 900..990 needs the binder query below.
+    if(id>=991&&id<=999)return true;
+    if(id<900||id>990)return false;
     static std::mutex mutex;
-    static bool values[99]={};
-    static int64_t times[99]={};
+    static bool values[91]={}; // 900..990 only; index id-900 stays in [0,90].
+    static int64_t times[91]={};
     std::lock_guard<std::mutex> lock(mutex);
     auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     int index=id-900;if(times[index]&&now-times[index]<1000)return values[index];
