@@ -64,21 +64,24 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
     }
     private void handleLoadPackage(PackageContext p)throws Throwable{
         if("android".equals(p.packageName)||"com.miui.home".equals(p.packageName)||"com.miui.securitycore".equals(p.packageName)||"com.miui.securitycenter".equals(p.packageName)||"com.android.systemui".equals(p.packageName)||"com.android.settings".equals(p.packageName))logEnvironment(p);
-        // HyperOS 3.0 reports SDK 36; the original target reports 37. Accept both.
-        if(Build.VERSION.SDK_INT!=36&&Build.VERSION.SDK_INT!=37){
-            throw new IllegalStateException("Unsupported Android SDK: "+Build.VERSION.SDK_INT+" (requires 36 or 37)");
+        // HyperOS 1.0=SDK34, 2.0=SDK35, 3.0=SDK36, 4.0=SDK37. Clone count is unchanged (999-991).
+        if(Build.VERSION.SDK_INT<34||Build.VERSION.SDK_INT>37){
+            throw new IllegalStateException("Unsupported Android SDK: "+Build.VERSION.SDK_INT+" (requires 34-37)");
         }
+        boolean legacySdk=Build.VERSION.SDK_INT<=35;
         if(!"android".equals(p.packageName)){
             if("com.miui.home".equals(p.packageName)||"com.miui.securitycore".equals(p.packageName)||"com.miui.securitycenter".equals(p.packageName)||"com.android.systemui".equals(p.packageName)||"com.android.settings".equals(p.packageName)){
                 if("com.miui.securitycore".equals(p.packageName))try{JavaBindings.prepare(p.appInfo,p.classLoader);}
-                catch(Exception error){logRefusal("Java adaptation refused",error);throw error;}
+                catch(Exception error){logRefusal("Java adaptation refused",error);if(!legacySdk)throw error;
+                    Hooks.log(TAG+": legacy SDK "+Build.VERSION.SDK_INT+" SecurityCore shape mismatch; continuing with reflective fallback, management UI may be limited");}
                 ClientHook.install(p);
                 if("com.miui.home".equals(p.packageName))try{LauncherRename.install(p.classLoader);}
                 catch(Throwable error){logRefusal("Launcher rename adaptation refused",
                         error instanceof Exception?(Exception)error:new IllegalStateException(error));}
                 if("com.miui.securitycore".equals(p.packageName))SecurityUi.install(p.classLoader);
                 if("com.miui.securitycenter".equals(p.packageName))try{ManagementHooks.install(p.appInfo,p.classLoader);}
-                catch(Exception error){logRefusal("App management adaptation refused",error);throw error;}
+                catch(Exception error){logRefusal("App management adaptation refused",error);if(!legacySdk)throw error;
+                    Hooks.log(TAG+": legacy SDK "+Build.VERSION.SDK_INT+" management shape mismatch; continuing without management hooks");}
                 if("com.android.settings".equals(p.packageName)){
                     NotificationHooks.install(p.classLoader);PermissionSettingsHooks.install(p.classLoader);
                 }
@@ -88,7 +91,7 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
         // API 102 identifies this process through its lifecycle. LSPosed reports
         // its name as "system"; legacy process-name filters skip every hook here.
         if(!systemServer)throw new IllegalStateException("System hooks require the system-server lifecycle");
-        final java.lang.reflect.Method creation;
+        java.lang.reflect.Method creation;
         try{
             Properties framework=new Properties();
             JavaPrepare.framework(new File("/system"),new File("/system_ext"),JavaPrepare.patterns(),framework);
@@ -96,7 +99,15 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
             creation=(java.lang.reflect.Method)JavaBindings.resolve("M:"+descriptor,p.classLoader);
             Hooks.log(TAG+": Verified user creation method: "+descriptor);
         }
-        catch(Exception error){logRefusal("Framework adaptation refused",error);throw error;}
+        catch(Exception error){
+            if(!legacySdk){logRefusal("Framework adaptation refused",error);throw error;}
+            // OS1/OS2 framework shapes predate the reviewed fixtures. Fall back to the
+            // exact contractual descriptor; every hook below still resolves reflectively
+            // and fails closed if a member is absent, instead of refusing to load at all.
+            logRefusal("Framework shape check failed on legacy SDK, using direct descriptor",error);
+            creation=(java.lang.reflect.Method)JavaBindings.resolve("M:"+JavaPrepare.CREATE_USER,p.classLoader);
+            Hooks.log(TAG+": Legacy direct user creation method: "+JavaPrepare.CREATE_USER);
+        }
         Class<?> ums=HookReflect.findClass("com.android.server.pm.UserManagerService",p.classLoader);
         Class<?> details=HookReflect.findClass("com.android.server.pm.UserTypeDetails",p.classLoader);
         Class<?> xspace=HookReflect.findClass("miui.securityspace.XSpaceUserHandle",p.classLoader);
@@ -172,9 +183,11 @@ public final class ProfileHook extends io.github.libxposed.api.XposedModule {
             }
         });
         Class<?> manager=HookReflect.findClass("com.miui.server.xspace.XSpaceManagerServiceImpl",p.classLoader);
-        HookReflect.findMethodExact(manager,"resolveActivity",android.content.Intent.class,
+        try{HookReflect.findMethodExact(manager,"resolveActivity",android.content.Intent.class,
             HookReflect.findClass("com.android.server.wm.ActivityTaskSupervisor",p.classLoader),String.class,int.class,
-            HookReflect.findClass("android.app.ProfilerInfo",p.classLoader),int.class,int.class,int.class);
+            HookReflect.findClass("android.app.ProfilerInfo",p.classLoader),int.class,int.class,int.class);}
+        catch(Throwable error){if(!legacySdk)throw error;
+            Hooks.log(TAG+": legacy resolveActivity signature differs; return routing will use check/resolve hooks only: "+error);}
         ProfileBackend.install(p.classLoader);
         DisplayHooks.install(p.classLoader);
         ManagementRouting.install(p.classLoader);

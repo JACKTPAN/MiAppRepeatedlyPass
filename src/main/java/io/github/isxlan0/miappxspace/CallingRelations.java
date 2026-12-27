@@ -6,7 +6,7 @@ import java.util.*;
 final class CallingRelations {
     static final int NONE=-10000;
     static final int AMBIGUOUS=-10001;
-    private static final long TTL=10*60*1000L;
+    private static final long TTL=30*60*1000L;
     private final LinkedHashMap<String,Map<Integer,Long>> routes=new LinkedHashMap<>();
     private static String key(String callee,int calleeUser,String origin){return calleeUser+":"+callee+":"+origin;}
     synchronized void remember(String origin,int originUser,String callee,int calleeUser,long now){

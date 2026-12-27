@@ -4,7 +4,7 @@ import java.util.*;
 
 /** A system-owned token survives a ROM consent screen replaying the same return Intent. */
 final class ReturnRouteTokens {
-    private static final long TTL=2*60*1000L;
+    private static final long TTL=10*60*1000L;
     private static final class Route {
         final String caller,target;final int callerUser,targetUser;final long time;
         Route(String caller,int callerUser,String target,int targetUser,long time){

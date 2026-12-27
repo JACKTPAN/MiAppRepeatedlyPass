@@ -40,6 +40,16 @@ final class ProfileRouting {
         }finally{Binder.restoreCallingIdentity(token);}
         boolean hasClone=false;for(int id:ids)if(clone(id))hasClone=true;
         if(!hasClone&&!sourceHasClone&&!clone(caller)&&!clone(target))return;
+        // Login/payment launched from inside a clone must stay in that clone when the
+        // target app exists there: no resolver prompt, no fall-through to the owner
+        // space (which mixes accounts and breaks payment callbacks). Remember the
+        // relation so the return intent lands back in the originating clone.
+        if(clone(caller)&&CloneSlots.contains(ids,caller)&&!ManagementIntent.supported(intent)
+                &&!intent.hasExtra("android.intent.extra.xspace_userid_selected")){
+            prepare(m.thisObject,intent,caller);
+            relations.remember(calling,caller,pkg,caller,android.os.SystemClock.elapsedRealtime());
+            intent.putExtra(CACHED,caller);m.setResult(intent);return;
+        }
         // ManagementRouting preserves the target UID when launching owner-only Settings.
         if(ManagementIntent.supported(intent)){m.setResult(intent);return;}
         if(intent.hasExtra("android.intent.extra.xspace_userid_selected")){
@@ -55,6 +65,14 @@ final class ProfileRouting {
         }
         Class<?> manager=m.thisObject.getClass();String action=intent.getAction();
         if((listed(manager,"sCrossUserCallingPackagesWhiteList",calling)&&!listed(manager,"sPublicActionList",action))||listed(manager,"sCrossUserAimPackagesWhiteList",pkg)){
+            // Whitelisted cross-user calls (login/payment SDKs) previously returned the
+            // intent untouched, so the ROM routed them to the owner space. Pin the
+            // destination to the caller's clone when that instance exists.
+            if(clone(caller)&&CloneSlots.contains(ids,caller)){
+                prepare(m.thisObject,intent,caller);
+                relations.remember(calling,caller,pkg,caller,android.os.SystemClock.elapsedRealtime());
+                intent.putExtra(CACHED,caller);
+            }
             if(targetExtra||callerExtra)m.setResult(intent);return;
         }
         long now=android.os.SystemClock.elapsedRealtime();
@@ -71,7 +89,14 @@ final class ProfileRouting {
             boolean auth=intent.hasExtra("android.intent.extra.auth_to_call_xspace")&&Boolean.TRUE.equals(Reflect.call(m.thisObject,"checkCallXSpacePermission",calling));
             // Keep privileged OS launches and hidden-app policy; third-party SDKs
             // use the same resolver as every other app, regardless of brand or action.
-            if(auth||Boolean.TRUE.equals(Reflect.call(m.thisObject,"isHideApp",pkg))){m.setResult(intent);return;}
+            if(auth||Boolean.TRUE.equals(Reflect.call(m.thisObject,"isHideApp",pkg))){
+                if(clone(caller)&&CloneSlots.contains(ids,caller)){
+                    prepare(m.thisObject,intent,caller);
+                    relations.remember(calling,caller,pkg,caller,android.os.SystemClock.elapsedRealtime());
+                    intent.putExtra(CACHED,caller);
+                }
+                m.setResult(intent);return;
+            }
             Intent resolver=(Intent)Reflect.call(m.thisObject,"getResolverActivity",intent,pkg,(Integer)m.args[4],calling);
             resolver.putExtra("io.github.isxlan0.miappxspace.source_user",caller);
             resolver.putExtra(FORCE_ASK,cached==CallingRelations.AMBIGUOUS);
